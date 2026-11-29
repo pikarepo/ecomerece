@@ -11,4 +11,11 @@ export interface AuthAdapter {
   getToken(): Promise<string | null>;
   isTokenValid(): Promise<boolean>;
   isExpired(): Promise<boolean>;
+  /**
+   * Optional so non-browser adapters stay valid. The web adapter implements
+   * both so React can subscribe with `useSyncExternalStore` instead of reading
+   * session storage during render.
+   */
+  subscribe?(listener: () => void): () => void;
+  getSnapshot?(): boolean;
 }

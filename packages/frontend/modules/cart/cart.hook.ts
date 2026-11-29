@@ -12,10 +12,12 @@ import { cartService } from './cart.service';
 
 export const CART_QUERY_KEY = ['cart'];
 
-export function useGetMyCart() {
+export function useGetMyCart(options: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: [...CART_QUERY_KEY, 'my'],
     queryFn: () => cartService.getMyCart(),
+    // Guests must not fire a request that is guaranteed to 401.
+    enabled: options.enabled ?? true,
   });
 }
 

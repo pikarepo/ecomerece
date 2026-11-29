@@ -1,9 +1,7 @@
 'use client';
 
-import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
-import ChevronRightIcon from '@mui/icons-material/ChevronRight';
-import Button from '@mui/material/Button';
-import Stack from '@mui/material/Stack';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 
 export function CursorPager({
   hasNext,
@@ -23,30 +21,16 @@ export function CursorPager({
   if (!hasNext && !hasPrevious) return null;
 
   return (
-    <Stack
-      direction="row"
-      spacing={1}
-      sx={{ mt: 3, justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap' }}
-    >
-      <Button
-        variant="outlined"
-        startIcon={<ChevronLeftIcon />}
-        onClick={onPrevious}
-        disabled={!hasPrevious || isFetching}
-      >
-        Previous
+    <div className="mt-8 flex flex-wrap items-center justify-between gap-3">
+      <Button variant="outline" onClick={onPrevious} disabled={!hasPrevious || isFetching}>
+        <ChevronLeft aria-hidden /> Previous
       </Button>
-      <Button size="small" color="inherit" onClick={onReset} disabled={isFetching}>
+      <Button variant="ghost" size="sm" onClick={onReset} disabled={isFetching}>
         Back to first page
       </Button>
-      <Button
-        variant="contained"
-        endIcon={<ChevronRightIcon />}
-        onClick={onNext}
-        disabled={!hasNext || isFetching}
-      >
-        Next
+      <Button onClick={onNext} disabled={!hasNext || isFetching}>
+        Next <ChevronRight aria-hidden />
       </Button>
-    </Stack>
+    </div>
   );
 }

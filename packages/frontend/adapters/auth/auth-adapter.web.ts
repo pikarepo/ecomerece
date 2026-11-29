@@ -1,28 +1,68 @@
 // packages/frontend/adapters/auth/auth-adapter.web.ts
 
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { supabase as defaultSupabase } from '../../services/supabaseClient';
+import { getSupabase, isSupabaseConfigured } from '../../services/supabaseClient';
 import type { AuthAdapter, AuthUser } from './auth-adapter.interface';
 
+/**
+ * Supabase-backed auth for the browser.
+ *
+ * Everything is lazy: the client is only created in the browser and only when
+ * the public env vars exist, so importing this module during SSR or `next
+ * build` cannot fail. `subscribe`/`getSnapshot` expose the session flag to
+ * `useSyncExternalStore`, which keeps rendered markup identical on the server
+ * (always signed out) and on the first client render.
+ */
 class SupabaseWebAuthAdapter implements AuthAdapter {
-  private supabase: SupabaseClient;
-  private hasSession: boolean = false;
-  private readyPromise: Promise<void>;
+  private hasSession = false;
+  private readyPromise: Promise<void> | null = null;
+  private listeners = new Set<() => void>();
 
-  constructor(supabaseClient: SupabaseClient) {
-    this.supabase = supabaseClient;
-
-    this.readyPromise = this.supabase.auth.getSession().then(({ data }) => {
-      this.hasSession = Boolean(data.session);
-    });
-
-    this.supabase.auth.onAuthStateChange((_event, session) => {
-      this.hasSession = Boolean(session);
-    });
+  private getClient(): SupabaseClient | null {
+    if (typeof window === 'undefined' || !isSupabaseConfigured()) return null;
+    try {
+      return getSupabase();
+    } catch {
+      return null;
+    }
   }
 
-  public async ensureReady(): Promise<void> {
-    await this.readyPromise;
+  private setSession(next: boolean): void {
+    if (next === this.hasSession) return;
+    this.hasSession = next;
+    for (const listener of this.listeners) listener();
+  }
+
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  getSnapshot(): boolean {
+    return this.hasSession;
+  }
+
+  ensureReady(): Promise<void> {
+    this.readyPromise ??= (async () => {
+      const supabase = this.getClient();
+      if (!supabase) {
+        this.setSession(false);
+        return;
+      }
+
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      this.setSession(Boolean(session));
+
+      supabase.auth.onAuthStateChange((_event, nextSession) => {
+        this.setSession(Boolean(nextSession));
+      });
+    })();
+
+    return this.readyPromise;
   }
 
   isSignedIn(): boolean {
@@ -30,10 +70,14 @@ class SupabaseWebAuthAdapter implements AuthAdapter {
   }
 
   async getUser(): Promise<Partial<AuthUser> | null> {
+    await this.ensureReady();
+    const supabase = this.getClient();
+    if (!supabase) return null;
+
     const {
       data: { user },
       error,
-    } = await this.supabase.auth.getUser();
+    } = await supabase.auth.getUser();
     if (error || !user) return null;
 
     const metadata = user.user_metadata ?? {};
@@ -45,7 +89,14 @@ class SupabaseWebAuthAdapter implements AuthAdapter {
   }
 
   async signInWithGoogle(): Promise<void> {
-    const { error } = await this.supabase.auth.signInWithOAuth({
+    const supabase = this.getClient();
+    if (!supabase) {
+      throw new Error(
+        'Google sign-in is not configured. Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY.',
+      );
+    }
+
+    const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: {
         redirectTo: `${window.location.origin}/auth/callback`,
@@ -55,17 +106,22 @@ class SupabaseWebAuthAdapter implements AuthAdapter {
   }
 
   async signOut(): Promise<void> {
-    const { error } = await this.supabase.auth.signOut();
+    const supabase = this.getClient();
+    if (!supabase) return;
+
+    const { error } = await supabase.auth.signOut();
     if (error) throw error;
+    this.setSession(false);
   }
 
   async getToken(): Promise<string | null> {
-    // Fetches session reliably from client/cookies
+    const supabase = this.getClient();
+    if (!supabase) return null;
+
     const {
       data: { session },
       error,
-    } = await this.supabase.auth.getSession();
-
+    } = await supabase.auth.getSession();
     if (error || !session) return null;
 
     return session.access_token;
@@ -78,10 +134,13 @@ class SupabaseWebAuthAdapter implements AuthAdapter {
   }
 
   async isExpired(): Promise<boolean> {
+    const supabase = this.getClient();
+    if (!supabase) return true;
+
     const {
       data: { session },
       error,
-    } = await this.supabase.auth.getSession();
+    } = await supabase.auth.getSession();
     if (error || !session) return true;
 
     const expiresAt = session.expires_at;
@@ -91,4 +150,4 @@ class SupabaseWebAuthAdapter implements AuthAdapter {
   }
 }
 
-export const authAdapter: AuthAdapter = new SupabaseWebAuthAdapter(defaultSupabase);
+export const authAdapter: AuthAdapter = new SupabaseWebAuthAdapter();

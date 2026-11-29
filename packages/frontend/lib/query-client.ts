@@ -1,22 +1,33 @@
-//frontend
 import { QueryClient } from '@tanstack/react-query';
 import { HttpError } from './http-error';
 
-export const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      staleTime: 30_000,
-      retry: (failureCount, error) => {
-        // A validation or auth error won't fix itself on retry — only retry
-        // network errors (status 0) and real 5xx failures, twice at most.
-        if (error instanceof HttpError && error.status !== 0 && error.status < 500) {
-          return false;
-        }
-        return failureCount < 2;
+function shouldRetry(failureCount: number, error: unknown): boolean {
+  // A validation, auth or not-found error will not fix itself on retry.
+  if (error instanceof HttpError && error.status !== 0 && error.status < 500) {
+    return false;
+  }
+  return failureCount < 2;
+}
+
+/**
+ * Creates a client per mount (inside `useState`). A module-level client would
+ * leak cache between requests during SSR and survive HMR in development.
+ */
+export function createQueryClient(): QueryClient {
+  return new QueryClient({
+    defaultOptions: {
+      queries: {
+        staleTime: 30_000,
+        gcTime: 5 * 60_000,
+        refetchOnWindowFocus: false,
+        retry: shouldRetry,
+      },
+      mutations: {
+        retry: false,
       },
     },
-    mutations: {
-      retry: false, // never auto-retry a write
-    },
-  },
-});
+  });
+}
+
+/** Kept for non-React callers; React code should use `createQueryClient()`. */
+export const queryClient = createQueryClient();

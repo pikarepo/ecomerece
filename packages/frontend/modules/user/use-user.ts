@@ -39,12 +39,14 @@ export function useInitUser() {
   });
 }
 
-export function useGetMe() {
+export function useGetMe(options: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: [...USER_QUERY_KEY, 'me'],
     queryFn: () => userService.getMe(),
     staleTime: 1000 * 60 * 5,
     refetchOnWindowFocus: false,
+    // Guests must not fire a guaranteed 401; callers pass the auth state.
+    enabled: options.enabled ?? true,
   });
 }
 

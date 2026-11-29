@@ -1,313 +1,215 @@
 'use client';
 
-import SearchIcon from '@mui/icons-material/Search';
-import Box from '@mui/material/Box';
-import Button from '@mui/material/Button';
-import Chip from '@mui/material/Chip';
-import MenuItem from '@mui/material/MenuItem';
-import Paper from '@mui/material/Paper';
-import Skeleton from '@mui/material/Skeleton';
-import Stack from '@mui/material/Stack';
-import Table from '@mui/material/Table';
-import TableBody from '@mui/material/TableBody';
-import TableCell from '@mui/material/TableCell';
-import TableContainer from '@mui/material/TableContainer';
-import TableHead from '@mui/material/TableHead';
-import TableRow from '@mui/material/TableRow';
-import TextField from '@mui/material/TextField';
-import Typography from '@mui/material/Typography';
-import { useGetAdminPaginatedProducts } from '@ecomerece/frontend/product';
-import type { ProductAdminResponseReadModel, ProductAdminSort } from '@ecomerece/shared';
-import { useState } from 'react';
-import { CursorPager } from '../../../components/cursor-pager';
-import { DashboardNav } from '../../../components/dashboard-nav';
-import { PageShell } from '../../../components/page-shell';
-import { QueryState } from '../../../components/query-state';
-import { useCursorPagination } from '../../../components/use-cursor-pagination';
-import { ProductBlockDialog } from './components/product-block-dialog';
-
-type BooleanFilter = '' | 'true' | 'false';
-const SORTS: ProductAdminSort[] = [
-  'newest',
-  'oldest',
-  'most_sold',
-  'most_views',
-  'most_purchases',
-  'most_revenue',
-];
+import {
+  useGetAdminProductsInfinite,
+  useGetMyProductsInfinite,
+  useMakeMyProductPrivate,
+  useMakeMyProductPublic,
+} from '@ecomerece/frontend';
+import type { ProductAdminResponseReadModel } from '@ecomerece/shared';
+import { Eye, EyeOff, Package } from 'lucide-react';
+import Image from 'next/image';
+import Link from 'next/link';
+import type { ReactNode } from 'react';
+import { useAuth } from '@/components/auth-provider';
+import { PageHeader } from '@/components/page-header';
+import { QueryState } from '@/components/query-state';
+import { useToast } from '@/components/toast-provider';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { formatMoney, productImage } from '@/lib/utils';
 
 export default function DashboardProductsPage() {
-  const [searchInput, setSearchInput] = useState('');
-  const [search, setSearch] = useState('');
-  const [categoryId, setCategoryId] = useState('');
-  const [vendorId, setVendorId] = useState('');
-  const [appearance, setAppearance] = useState<'' | 'public' | 'private'>('');
-  const [deleted, setDeleted] = useState<BooleanFilter>('');
-  const [blocked, setBlocked] = useState<BooleanFilter>('');
-  const [sort, setSort] = useState<ProductAdminSort>('newest');
-  const [selectedProduct, setSelectedProduct] =
-    useState<ProductAdminResponseReadModel | null>(null);
-  const pager = useCursorPagination(20);
-
-  const productsQuery = useGetAdminPaginatedProducts({
-    search: search || undefined,
-    categoryId: categoryId || undefined,
-    vendorId: vendorId || undefined,
-    appearance: appearance || undefined,
-    deleted: deleted === '' ? undefined : deleted === 'true',
-    blocked: blocked === '' ? undefined : blocked === 'true',
-    sort,
-    cursor: pager.cursor,
-    limit: pager.limit,
-    direction: 'next',
-  });
-  const products = productsQuery.data?.data ?? [];
-  const meta = productsQuery.data?.meta;
+  const { profile } = useAuth();
+  const isAdmin = profile?.role === 'admin';
 
   return (
-    <PageShell
-      requiresAuth
-      eyebrow="Admin"
-      title="Products"
-      description="Browse every product and block or unblock listings."
-      actions={
-        <Chip label={`${products.length} on this page`} color="primary" variant="outlined" />
-      }
-    >
-      <DashboardNav />
+    <>
+      <PageHeader
+        eyebrow="Catalogue"
+        title={isAdmin ? 'All products' : 'Your products'}
+        description={
+          isAdmin
+            ? 'Every listing on the marketplace, including private and blocked items.'
+            : 'Publish, hide or review the products your store sells.'
+        }
+      />
+      <div className="mt-6">{isAdmin ? <AdminProducts /> : <MyProducts />}</div>
+    </>
+  );
+}
 
-      <Paper
-        elevation={0}
-        component="form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          setSearch(searchInput.trim());
-          pager.reset();
-        }}
-        sx={{
-          p: 2,
-          mb: 3,
-          borderRadius: 2,
-          border: '1px solid',
-          borderColor: 'divider',
-          display: 'flex',
-          gap: 1.5,
-          flexWrap: 'wrap',
-        }}
+function AdminProducts() {
+  const query = useGetAdminProductsInfinite({ limit: 20 });
+  const products = query.data?.pages.flatMap((page) => page.data) ?? [];
+
+  return (
+    <>
+      <QueryState
+        isLoading={query.isLoading}
+        error={query.error}
+        isEmpty={products.length === 0}
+        emptyTitle="No products"
+        emptyMessage="No listings have been created yet."
+        onRetry={() => void query.refetch()}
       >
-        <TextField
-          size="small"
-          label="Search products"
-          value={searchInput}
-          onChange={(event) => setSearchInput(event.target.value)}
-          sx={{ flex: '1 1 200px' }}
-          slotProps={{
-            input: {
-              startAdornment: (
-                <SearchIcon fontSize="small" sx={{ mr: 1, color: 'text.secondary' }} />
-              ),
-            },
-          }}
-        />
-        <TextField
-          size="small"
-          label="Category ID"
-          value={categoryId}
-          onChange={(event) => setCategoryId(event.target.value)}
-          sx={{ flex: '1 1 180px' }}
-        />
-        <TextField
-          size="small"
-          label="Vendor ID"
-          value={vendorId}
-          onChange={(event) => setVendorId(event.target.value)}
-          sx={{ flex: '1 1 180px' }}
-        />
-        <TextField
-          select
-          size="small"
-          label="Visibility"
-          value={appearance}
-          onChange={(event) => {
-            setAppearance(event.target.value as '' | 'public' | 'private');
-            pager.reset();
-          }}
-          sx={{ minWidth: 140 }}
-        >
-          <MenuItem value="">All</MenuItem>
-          <MenuItem value="public">Public</MenuItem>
-          <MenuItem value="private">Private</MenuItem>
-        </TextField>
-        <TextField
-          select
-          size="small"
-          label="Deleted"
-          value={deleted}
-          onChange={(event) => {
-            setDeleted(event.target.value as BooleanFilter);
-            pager.reset();
-          }}
-          sx={{ minWidth: 140 }}
-        >
-          <MenuItem value="">All</MenuItem>
-          <MenuItem value="false">Active only</MenuItem>
-          <MenuItem value="true">Deleted only</MenuItem>
-        </TextField>
-        <TextField
-          select
-          size="small"
-          label="Blocked"
-          value={blocked}
-          onChange={(event) => {
-            setBlocked(event.target.value as BooleanFilter);
-            pager.reset();
-          }}
-          sx={{ minWidth: 140 }}
-        >
-          <MenuItem value="">All</MenuItem>
-          <MenuItem value="false">Not blocked</MenuItem>
-          <MenuItem value="true">Blocked only</MenuItem>
-        </TextField>
-        <TextField
-          select
-          size="small"
-          label="Sort"
-          value={sort}
-          onChange={(event) => {
-            setSort(event.target.value as ProductAdminSort);
-            pager.reset();
-          }}
-          sx={{ minWidth: 160 }}
-        >
-          {SORTS.map((item) => (
-            <MenuItem key={item} value={item}>
-              {item.replaceAll('_', ' ')}
-            </MenuItem>
-          ))}
-        </TextField>
-        <Button type="submit" variant="contained" startIcon={<SearchIcon />}>
-          Filter
-        </Button>
+        <ProductTable products={products} />
+      </QueryState>
+
+      {query.hasNextPage ? (
         <Button
-          type="button"
-          color="inherit"
-          onClick={() => {
-            setSearchInput('');
-            setSearch('');
-            setCategoryId('');
-            setVendorId('');
-            setAppearance('');
-            setDeleted('');
-            setBlocked('');
-            setSort('newest');
-            pager.reset();
-          }}
+          variant="outline"
+          className="mt-4"
+          onClick={() => void query.fetchNextPage()}
+          disabled={query.isFetchingNextPage}
         >
-          Reset
+          {query.isFetchingNextPage ? 'Loading…' : 'Load more'}
         </Button>
-      </Paper>
+      ) : null}
+    </>
+  );
+}
 
-      <Paper
-        elevation={0}
-        sx={{ borderRadius: 2, border: '1px solid', borderColor: 'divider', overflow: 'hidden' }}
+function MyProducts() {
+  const query = useGetMyProductsInfinite({ limit: 20 });
+  const makePublic = useMakeMyProductPublic();
+  const makePrivate = useMakeMyProductPrivate();
+  const toast = useToast();
+
+  const products = query.data?.pages.flatMap((page) => page.data) ?? [];
+
+  function setVisibility(productId: string, next: 'public' | 'private') {
+    const mutation = next === 'public' ? makePublic : makePrivate;
+    mutation.mutate(
+      { productId },
+      {
+        onSuccess: () =>
+          toast({
+            tone: 'success',
+            title: next === 'public' ? 'Product published' : 'Product hidden',
+          }),
+        onError: (error) =>
+          toast({
+            tone: 'error',
+            title: 'Could not update the product',
+            description: error instanceof Error ? error.message : 'Please try again.',
+          }),
+      },
+    );
+  }
+
+  return (
+    <>
+      <QueryState
+        isLoading={query.isLoading}
+        error={query.error}
+        isEmpty={products.length === 0}
+        emptyTitle="No products yet"
+        emptyMessage="Create your first listing to start selling."
+        onRetry={() => void query.refetch()}
       >
-        <QueryState
-          isLoading={productsQuery.isPending}
-          error={productsQuery.error}
-          isEmpty={products.length === 0}
-          emptyMessage="No products match these filters."
-          onRetry={() => void productsQuery.refetch()}
-          skeleton={<Skeleton variant="rounded" height={420} />}
+        <ProductTable
+          products={products}
+          renderAction={(product) => (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                setVisibility(product.id, product.appearance === 'public' ? 'private' : 'public')
+              }
+              disabled={makePublic.isPending || makePrivate.isPending}
+            >
+              {product.appearance === 'public' ? (
+                <>
+                  <EyeOff aria-hidden /> Hide
+                </>
+              ) : (
+                <>
+                  <Eye aria-hidden /> Publish
+                </>
+              )}
+            </Button>
+          )}
+        />
+      </QueryState>
+
+      {query.hasNextPage ? (
+        <Button
+          variant="outline"
+          className="mt-4"
+          onClick={() => void query.fetchNextPage()}
+          disabled={query.isFetchingNextPage}
         >
-          <TableContainer>
-            <Table size="small">
-              <TableHead>
-                <TableRow>
-                  <TableCell>Product</TableCell>
-                  <TableCell>Vendor</TableCell>
-                  <TableCell>Visibility</TableCell>
-                  <TableCell>State</TableCell>
-                  <TableCell align="right">Actions</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {products.map((product) => (
-                  <TableRow key={product.id} hover>
-                    <TableCell>
-                      <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }}>
-                        <Box
-                          component="img"
-                          src={product.image.images[0]?.url}
-                          alt={product.title}
-                          sx={{
-                            width: 44,
-                            height: 44,
-                            borderRadius: 1,
-                            objectFit: 'cover',
-                            bgcolor: 'grey.100',
-                          }}
-                        />
-                        <Box>
-                          <Typography variant="body2" sx={{ fontWeight: 700 }}>
-                            {product.title}
-                          </Typography>
-                          <Typography variant="caption" color="text.secondary">
-                            {product.categoryId}
-                          </Typography>
-                        </Box>
-                      </Stack>
-                    </TableCell>
-                    <TableCell>
-                      <Typography variant="caption">{product.vendorTitle}</Typography>
-                    </TableCell>
-                    <TableCell>
-                      <Chip
-                        size="small"
-                        label={product.appearance}
-                        color={product.appearance === 'public' ? 'success' : 'default'}
-                        variant="outlined"
-                      />
-                    </TableCell>
-                    <TableCell>
-                      <Stack direction="row" spacing={0.5} sx={{ flexWrap: 'wrap' }}>
-                        {product.isDeleted ? (
-                          <Chip size="small" label="Deleted" color="error" />
-                        ) : null}
-                        {product.isBlocked ? (
-                          <Chip size="small" label="Blocked" color="warning" />
-                        ) : null}
-                        {!product.isDeleted && !product.isBlocked ? (
-                          <Chip size="small" label="Active" color="success" />
-                        ) : null}
-                      </Stack>
-                    </TableCell>
-                    <TableCell align="right">
-                      <Button size="small" onClick={() => setSelectedProduct(product)}>
-                        Manage
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </TableContainer>
-        </QueryState>
-      </Paper>
+          {query.isFetchingNextPage ? 'Loading…' : 'Load more'}
+        </Button>
+      ) : null}
+    </>
+  );
+}
 
-      <CursorPager
-        hasNext={Boolean(meta?.hasMore)}
-        hasPrevious={pager.hasPrevious}
-        isFetching={productsQuery.isFetching}
-        onNext={() => pager.next(meta?.nextCursor)}
-        onPrevious={pager.previous}
-        onReset={pager.reset}
-      />
-
-      <ProductBlockDialog
-        product={selectedProduct}
-        onClose={() => setSelectedProduct(null)}
-        onSuccess={() => void productsQuery.refetch()}
-      />
-    </PageShell>
+function ProductTable({
+  products,
+  renderAction,
+}: {
+  products: ProductAdminResponseReadModel[];
+  renderAction?: (product: ProductAdminResponseReadModel) => ReactNode;
+}) {
+  return (
+    <div className="overflow-x-auto rounded-xl border border-border">
+      <table className="w-full min-w-[44rem] text-left text-sm">
+        <thead className="bg-surface-muted text-xs uppercase tracking-wide text-muted-foreground">
+          <tr>
+            <th className="px-4 py-3 font-semibold">Product</th>
+            <th className="px-4 py-3 font-semibold">Vendor</th>
+            <th className="px-4 py-3 text-right font-semibold">Price</th>
+            <th className="px-4 py-3 font-semibold">Status</th>
+            {renderAction ? <th className="px-4 py-3 text-right font-semibold">Action</th> : null}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-border">
+          {products.map((product) => {
+            const image = productImage(product.image.images);
+            return (
+              <tr key={product.id} className="bg-card">
+                <td className="px-4 py-3">
+                  <div className="flex items-center gap-3">
+                    <span className="relative grid size-10 shrink-0 place-items-center overflow-hidden rounded-lg bg-surface-muted text-muted-foreground">
+                      {image ? (
+                        <Image src={image} alt="" fill sizes="40px" className="object-cover" />
+                      ) : (
+                        <Package className="size-4" aria-hidden />
+                      )}
+                    </span>
+                    <Link
+                      href={`/products/${product.id}`}
+                      className="max-w-56 truncate font-semibold hover:text-primary hover:underline"
+                    >
+                      {product.title}
+                    </Link>
+                  </div>
+                </td>
+                <td className="px-4 py-3 text-muted-foreground">{product.vendorTitle}</td>
+                <td className="px-4 py-3 text-right font-semibold">
+                  {formatMoney(product.minPrice)}
+                </td>
+                <td className="px-4 py-3">
+                  <div className="flex flex-wrap gap-1.5">
+                    <Badge tone={product.appearance === 'public' ? 'success' : 'outline'}>
+                      {product.appearance === 'public' ? 'Public' : 'Private'}
+                    </Badge>
+                    {product.isBlocked ? <Badge tone="destructive">Blocked</Badge> : null}
+                    {product.isDeleted ? <Badge tone="destructive">Deleted</Badge> : null}
+                    {!product.inStock ? <Badge tone="warning">Out of stock</Badge> : null}
+                  </div>
+                </td>
+                {renderAction ? (
+                  <td className="px-4 py-3 text-right">{renderAction(product)}</td>
+                ) : null}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
   );
 }

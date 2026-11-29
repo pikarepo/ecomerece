@@ -1,259 +1,136 @@
 'use client';
 
-import SearchIcon from '@mui/icons-material/Search';
-import Box from '@mui/material/Box';
-import Button from '@mui/material/Button';
-import Chip from '@mui/material/Chip';
-import MenuItem from '@mui/material/MenuItem';
-import Paper from '@mui/material/Paper';
-import Skeleton from '@mui/material/Skeleton';
-import Stack from '@mui/material/Stack';
-import Table from '@mui/material/Table';
-import TableBody from '@mui/material/TableBody';
-import TableCell from '@mui/material/TableCell';
-import TableContainer from '@mui/material/TableContainer';
-import TableHead from '@mui/material/TableHead';
-import TableRow from '@mui/material/TableRow';
-import TextField from '@mui/material/TextField';
-import Typography from '@mui/material/Typography';
-import { useGetAdminPaginatedVendors } from '@ecomerece/frontend/vendor';
-import type { VendorListItemReadModel } from '@ecomerece/shared';
-import { useState } from 'react';
-import { CursorPager } from '../../../components/cursor-pager';
-import { DashboardNav } from '../../../components/dashboard-nav';
-import { PageShell } from '../../../components/page-shell';
-import { QueryState } from '../../../components/query-state';
-import { useCursorPagination } from '../../../components/use-cursor-pagination';
-import { VendorActionDialog } from './components/vendor-action-dialog';
-
-type BooleanFilter = '' | 'true' | 'false';
+import { useGetAdminVendorsInfinite, useVerifyVendor } from '@ecomerece/frontend';
+import { BadgeCheck, Store } from 'lucide-react';
+import Link from 'next/link';
+import { ProtectedPage } from '@/components/protected-page';
+import { PageHeader } from '@/components/page-header';
+import { QueryState } from '@/components/query-state';
+import { useToast } from '@/components/toast-provider';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { formatDate, initials } from '@/lib/utils';
 
 export default function DashboardVendorsPage() {
-  const [searchInput, setSearchInput] = useState('');
-  const [search, setSearch] = useState('');
-  const [verified, setVerified] = useState<BooleanFilter>('');
-  const [deleted, setDeleted] = useState<BooleanFilter>('');
-  const [pending, setPending] = useState<BooleanFilter>('');
-  const [selectedVendor, setSelectedVendor] = useState<VendorListItemReadModel | null>(null);
-  const pager = useCursorPagination(20);
+  return (
+    <ProtectedPage
+      role="admin"
+      title="Administrator access required"
+      description="Vendor verification is handled by marketplace administrators."
+    >
+      <VendorsPanel />
+    </ProtectedPage>
+  );
+}
 
-  const vendorsQuery = useGetAdminPaginatedVendors({
-    search: search || undefined,
-    verified: verified === '' ? undefined : verified === 'true',
-    deleted: deleted === '' ? undefined : deleted === 'true',
-    pending: pending === '' ? undefined : pending === 'true',
-    cursor: pager.cursor,
-    limit: pager.limit,
-    direction: 'next',
-  });
-  const vendors = vendorsQuery.data?.data ?? [];
-  const meta = vendorsQuery.data?.meta;
+function VendorsPanel() {
+  const query = useGetAdminVendorsInfinite({ limit: 20 });
+  const verify = useVerifyVendor();
+  const toast = useToast();
+
+  const vendors = query.data?.pages.flatMap((page) => page.data) ?? [];
+
+  function verifyVendor(vendorId: string) {
+    verify.mutate(
+      { vendorId },
+      {
+        onSuccess: () => toast({ tone: 'success', title: 'Vendor verified' }),
+        onError: (error) =>
+          toast({
+            tone: 'error',
+            title: 'Could not verify the vendor',
+            description: error instanceof Error ? error.message : 'Please try again.',
+          }),
+      },
+    );
+  }
 
   return (
-    <PageShell
-      requiresAuth
-      eyebrow="Admin"
-      title="Vendors"
-      description="Verify, reject, soft-delete, and recover vendor storefronts."
-      actions={
-        <Chip label={`${vendors.length} on this page`} color="primary" variant="outlined" />
-      }
-    >
-      <DashboardNav />
+    <>
+      <PageHeader
+        eyebrow="Marketplace"
+        title="Vendors"
+        description="Review sellers and confirm the ones that have completed onboarding."
+      />
 
-      <Paper
-        elevation={0}
-        component="form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          setSearch(searchInput.trim());
-          pager.reset();
-        }}
-        sx={{
-          p: 2,
-          mb: 3,
-          borderRadius: 2,
-          border: '1px solid',
-          borderColor: 'divider',
-          display: 'flex',
-          gap: 1.5,
-          flexWrap: 'wrap',
-        }}
-      >
-        <TextField
-          size="small"
-          label="Search vendors"
-          value={searchInput}
-          onChange={(event) => setSearchInput(event.target.value)}
-          sx={{ flex: '1 1 220px' }}
-          slotProps={{
-            input: {
-              startAdornment: (
-                <SearchIcon fontSize="small" sx={{ mr: 1, color: 'text.secondary' }} />
-              ),
-            },
-          }}
-        />
-        <TextField
-          select
-          size="small"
-          label="Verified"
-          value={verified}
-          onChange={(event) => {
-            setVerified(event.target.value as BooleanFilter);
-            pager.reset();
-          }}
-          sx={{ minWidth: 150 }}
-        >
-          <MenuItem value="">All</MenuItem>
-          <MenuItem value="true">Verified</MenuItem>
-          <MenuItem value="false">Not verified</MenuItem>
-        </TextField>
-        <TextField
-          select
-          size="small"
-          label="Pending"
-          value={pending}
-          onChange={(event) => {
-            setPending(event.target.value as BooleanFilter);
-            pager.reset();
-          }}
-          sx={{ minWidth: 150 }}
-        >
-          <MenuItem value="">All</MenuItem>
-          <MenuItem value="true">Pending only</MenuItem>
-          <MenuItem value="false">Not pending</MenuItem>
-        </TextField>
-        <TextField
-          select
-          size="small"
-          label="Deleted"
-          value={deleted}
-          onChange={(event) => {
-            setDeleted(event.target.value as BooleanFilter);
-            pager.reset();
-          }}
-          sx={{ minWidth: 150 }}
-        >
-          <MenuItem value="">All</MenuItem>
-          <MenuItem value="false">Active only</MenuItem>
-          <MenuItem value="true">Deleted only</MenuItem>
-        </TextField>
-        <Button type="submit" variant="contained" startIcon={<SearchIcon />}>
-          Filter
-        </Button>
-        <Button
-          type="button"
-          color="inherit"
-          onClick={() => {
-            setSearchInput('');
-            setSearch('');
-            setVerified('');
-            setDeleted('');
-            setPending('');
-            pager.reset();
-          }}
-        >
-          Reset
-        </Button>
-      </Paper>
-
-      <Paper
-        elevation={0}
-        sx={{ borderRadius: 2, border: '1px solid', borderColor: 'divider', overflow: 'hidden' }}
-      >
+      <div className="mt-6">
         <QueryState
-          isLoading={vendorsQuery.isPending}
-          error={vendorsQuery.error}
+          isLoading={query.isLoading}
+          error={query.error}
           isEmpty={vendors.length === 0}
-          emptyMessage="No vendors match these filters."
-          onRetry={() => void vendorsQuery.refetch()}
-          skeleton={<Skeleton variant="rounded" height={420} />}
+          emptyTitle="No vendors"
+          emptyMessage="No seller applications have been created yet."
+          onRetry={() => void query.refetch()}
         >
-          <TableContainer>
-            <Table size="small">
-              <TableHead>
-                <TableRow>
-                  <TableCell>Vendor</TableCell>
-                  <TableCell>Verification</TableCell>
-                  <TableCell>State</TableCell>
-                  <TableCell align="right">Actions</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {vendors.map((vendor) => (
-                  <TableRow key={vendor.id} hover>
-                    <TableCell>
-                      <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }}>
-                        <Box
-                          component="img"
-                          src={vendor.images?.logo}
-                          alt={vendor.title}
-                          sx={{
-                            width: 40,
-                            height: 40,
-                            borderRadius: 1,
-                            objectFit: 'cover',
-                            bgcolor: 'grey.100',
-                          }}
-                        />
-                        <Box>
-                          <Typography variant="body2" sx={{ fontWeight: 700 }}>
-                            {vendor.title}
-                          </Typography>
-                          <Typography variant="caption" color="text.secondary">
-                            {vendor.slug}
-                          </Typography>
-                        </Box>
-                      </Stack>
-                    </TableCell>
-                    <TableCell>
-                      <Chip
-                        size="small"
-                        label={vendor.verification?.isVerified ? 'Verified' : 'Pending'}
-                        color={vendor.verification?.isVerified ? 'success' : 'warning'}
-                        variant="outlined"
+          <ul className="space-y-3">
+            {vendors.map((vendor) => (
+              <li
+                key={vendor.id}
+                className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="flex items-center gap-3">
+                  <span className="relative grid size-11 shrink-0 place-items-center overflow-hidden rounded-xl bg-primary-soft text-xs font-extrabold text-primary">
+                    {vendor.images?.logo ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={vendor.images.logo}
+                        alt=""
+                        className="size-full object-cover"
+                        loading="lazy"
                       />
-                      {vendor.verification?.rejectedReason ? (
-                        <Typography variant="caption" color="error" sx={{ display: 'block', mt: 0.5 }}>
-                          {vendor.verification.rejectedReason}
-                        </Typography>
-                      ) : null}
-                    </TableCell>
-                    <TableCell>
-                      {vendor.isDeleted ? (
-                        <Chip size="small" label="Deleted" color="error" />
-                      ) : (
-                        <Chip size="small" label="Active" color="success" />
-                      )}
-                    </TableCell>
-                    <TableCell align="right">
-                      <Button size="small" onClick={() => setSelectedVendor(vendor)}>
-                        Manage
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </TableContainer>
+                    ) : (
+                      initials(vendor.title)
+                    )}
+                  </span>
+                  <div>
+                    <Link
+                      href={`/vendors/${vendor.id}`}
+                      className="font-semibold hover:text-primary hover:underline"
+                    >
+                      {vendor.title}
+                    </Link>
+                    <p className="text-xs text-muted-foreground">
+                      @{vendor.slug}
+                      {vendor.createdAt ? ` · Joined ${formatDate(vendor.createdAt)}` : ''}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {vendor.verification?.isVerified ? (
+                    <Badge tone="success">
+                      <BadgeCheck className="size-3" aria-hidden /> Verified
+                    </Badge>
+                  ) : (
+                    <Badge tone="warning">Pending</Badge>
+                  )}
+                  {vendor.isDeleted ? <Badge tone="destructive">Deleted</Badge> : null}
+                  {!vendor.verification?.isVerified ? (
+                    <Button
+                      size="sm"
+                      onClick={() => verifyVendor(vendor.id)}
+                      disabled={verify.isPending}
+                    >
+                      <Store aria-hidden /> Verify
+                    </Button>
+                  ) : null}
+                </div>
+              </li>
+            ))}
+          </ul>
         </QueryState>
-      </Paper>
 
-      <CursorPager
-        hasNext={Boolean(meta?.hasMore)}
-        hasPrevious={pager.hasPrevious}
-        isFetching={vendorsQuery.isFetching}
-        onNext={() => pager.next(meta?.nextCursor)}
-        onPrevious={pager.previous}
-        onReset={pager.reset}
-      />
-
-      <VendorActionDialog
-        vendor={selectedVendor}
-        onClose={() => setSelectedVendor(null)}
-        onSuccess={() => void vendorsQuery.refetch()}
-      />
-    </PageShell>
+        {query.hasNextPage ? (
+          <Button
+            variant="outline"
+            className="mt-4"
+            onClick={() => void query.fetchNextPage()}
+            disabled={query.isFetchingNextPage}
+          >
+            {query.isFetchingNextPage ? 'Loading…' : 'Load more'}
+          </Button>
+        ) : null}
+      </div>
+    </>
   );
 }

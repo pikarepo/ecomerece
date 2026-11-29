@@ -1,34 +1,29 @@
 'use client';
 
-import CssBaseline from '@mui/material/CssBaseline';
-import { ThemeProvider } from '@mui/material/styles';
-import { AppRouterCacheProvider } from '@mui/material-nextjs/v16-appRouter';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { type ReactNode, useState } from 'react';
-import theme from '../theme';
-import { AuthProvider } from './auth-provider';
+import { createQueryClient } from '@ecomerece/frontend';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { type ReactNode, Suspense, useState } from 'react';
+import { AuthProvider } from '@/components/auth-provider';
+import { OAuthCallback } from '@/components/oauth-callback';
+import { ThemeProvider } from '@/components/theme-provider';
+import { ToastProvider } from '@/components/toast-provider';
 
-export default function Providers({ children }: { children: ReactNode }) {
-  const [queryClient] = useState(
-    () =>
-      new QueryClient({
-        defaultOptions: {
-          queries: {
-            staleTime: 30_000,
-            retry: 1,
-          },
-        },
-      }),
-  );
+export function Providers({ children }: { children: ReactNode }) {
+  // Created per mount so SSR requests and HMR never share a cache.
+  const [queryClient] = useState(createQueryClient);
 
   return (
-    <AppRouterCacheProvider options={{ key: 'mui' }}>
-      <QueryClientProvider client={queryClient}>
-        <ThemeProvider theme={theme}>
-          <CssBaseline />
-          <AuthProvider>{children}</AuthProvider>
-        </ThemeProvider>
-      </QueryClientProvider>
-    </AppRouterCacheProvider>
+    <QueryClientProvider client={queryClient}>
+      <ThemeProvider>
+        <ToastProvider>
+          <AuthProvider>
+            <Suspense fallback={null}>
+              <OAuthCallback />
+            </Suspense>
+            {children}
+          </AuthProvider>
+        </ToastProvider>
+      </ThemeProvider>
+    </QueryClientProvider>
   );
 }

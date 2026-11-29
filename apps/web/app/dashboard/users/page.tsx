@@ -1,104 +1,126 @@
 'use client';
 
-import Chip from '@mui/material/Chip';
-import Paper from '@mui/material/Paper';
-import Skeleton from '@mui/material/Skeleton';
-import { useGetAdminPaginatedUsers } from '@ecomerece/frontend/user';
-import type { UserResponseReadModel, UserRolesType } from '@ecomerece/shared';
-import { useState } from 'react';
-import { CursorPager } from '../../../components/cursor-pager';
-import { DashboardNav } from '../../../components/dashboard-nav';
-import { PageShell } from '../../../components/page-shell';
-import { QueryState } from '../../../components/query-state';
-import { useCursorPagination } from '../../../components/use-cursor-pagination';
-import { UserActionDialog } from './components/user-action-dialog';
-import { UserFilters } from './components/user-filters';
-import { UserLookup } from './components/user-lookup';
-import { UserTable } from './components/user-table';
+import { useGetAdminUsersInfinite } from '@ecomerece/frontend';
+import Image from 'next/image';
+import { ProtectedPage } from '@/components/protected-page';
+import { PageHeader } from '@/components/page-header';
+import { QueryState } from '@/components/query-state';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { formatDate, initials } from '@/lib/utils';
+import { titleCase } from '@/lib/status';
+
+const roleTone = {
+  admin: 'accent',
+  vendor: 'success',
+  customer: 'secondary',
+} as const;
 
 export default function DashboardUsersPage() {
-  const [searchInput, setSearchInput] = useState('');
-  const [search, setSearch] = useState('');
-  const [role, setRole] = useState<UserRolesType | ''>('');
-  const [selectedUser, setSelectedUser] = useState<UserResponseReadModel | null>(null);
-  const pager = useCursorPagination(20);
-  const usersQuery = useGetAdminPaginatedUsers({
-    search: search || undefined,
-    role: role || undefined,
-    cursor: pager.cursor,
-    limit: pager.limit,
-    direction: 'next',
-  });
-  const users = usersQuery.data?.data ?? [];
-  const meta = usersQuery.data?.meta;
+  return (
+    <ProtectedPage
+      role="admin"
+      title="Administrator access required"
+      description="User accounts are visible to marketplace administrators only."
+    >
+      <UsersPanel />
+    </ProtectedPage>
+  );
+}
+
+function UsersPanel() {
+  const query = useGetAdminUsersInfinite({ limit: 20 });
+  const users = query.data?.pages.flatMap((page) => page.data) ?? [];
 
   return (
-    <PageShell
-      requiresAuth
-      eyebrow="Admin"
-      title="Users"
-      description="Pagination, search, and role filtering from the user module."
-      actions={<Chip label={`${users.length} on this page`} color="primary" variant="outlined" />}
-    >
-      <DashboardNav />
-      <UserFilters
-        searchInput={searchInput}
-        onSearchInputChange={setSearchInput}
-        onSearchSubmit={() => {
-          setSearch(searchInput.trim());
-          pager.reset();
-        }}
-        role={role}
-        onRoleChange={(value) => {
-          setRole(value);
-          pager.reset();
-        }}
-        onReset={() => {
-          setSearchInput('');
-          setSearch('');
-          setRole('');
-          pager.reset();
-        }}
+    <>
+      <PageHeader
+        eyebrow="Marketplace"
+        title="Users"
+        description="Every account, including restricted and deleted ones."
       />
 
-      <UserLookup onManage={setSelectedUser} />
-
-      <Paper
-        elevation={0}
-        sx={{
-          mt: 2,
-          borderRadius: 2,
-          border: '1px solid',
-          borderColor: 'divider',
-          overflow: 'hidden',
-        }}
-      >
+      <div className="mt-6">
         <QueryState
-          isLoading={usersQuery.isPending}
-          error={usersQuery.error}
+          isLoading={query.isLoading}
+          error={query.error}
           isEmpty={users.length === 0}
-          emptyMessage="No users match these filters."
-          onRetry={() => void usersQuery.refetch()}
-          skeleton={<Skeleton variant="rounded" height={420} />}
+          emptyTitle="No users"
+          emptyMessage="Accounts appear here after their first sign-in."
+          onRetry={() => void query.refetch()}
         >
-          <UserTable users={users} onManage={setSelectedUser} />
+          <div className="overflow-x-auto rounded-xl border border-border">
+            <table className="w-full min-w-[40rem] text-left text-sm">
+              <thead className="bg-surface-muted text-xs uppercase tracking-wide text-muted-foreground">
+                <tr>
+                  <th className="px-4 py-3 font-semibold">User</th>
+                  <th className="px-4 py-3 font-semibold">Role</th>
+                  <th className="px-4 py-3 font-semibold">Status</th>
+                  <th className="px-4 py-3 font-semibold">Joined</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {users.map((user) => (
+                  <tr key={user.id} className="bg-card">
+                    <td className="px-4 py-3">
+                      <div className="flex items-center gap-3">
+                        <span className="relative grid size-9 shrink-0 place-items-center overflow-hidden rounded-full bg-primary-soft text-[11px] font-bold text-primary">
+                          {user.image ? (
+                            <Image
+                              src={user.image}
+                              alt=""
+                              fill
+                              sizes="36px"
+                              className="object-cover"
+                            />
+                          ) : (
+                            initials(user.fullName)
+                          )}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="truncate font-semibold">
+                            {user.fullName || 'Unnamed user'}
+                          </p>
+                          <p className="truncate text-xs text-muted-foreground">
+                            {user.email ?? 'No email'}
+                          </p>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-4 py-3">
+                      <Badge tone={roleTone[user.role]}>{titleCase(user.role)}</Badge>
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="flex flex-wrap gap-1.5">
+                        {user.isDeleted ? <Badge tone="destructive">Deleted</Badge> : null}
+                        {user.isBanned ? <Badge tone="destructive">Banned</Badge> : null}
+                        {user.isBlocked ? <Badge tone="warning">Blocked</Badge> : null}
+                        {!user.isDeleted && !user.isBanned && !user.isBlocked ? (
+                          <Badge tone="success">Active</Badge>
+                        ) : null}
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 text-muted-foreground">
+                      {formatDate(user.createdAt)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </QueryState>
-      </Paper>
 
-      <CursorPager
-        hasNext={Boolean(meta?.hasMore)}
-        hasPrevious={pager.hasPrevious}
-        isFetching={usersQuery.isFetching}
-        onNext={() => pager.next(meta?.nextCursor)}
-        onPrevious={pager.previous}
-        onReset={pager.reset}
-      />
-
-      <UserActionDialog
-        user={selectedUser}
-        onClose={() => setSelectedUser(null)}
-        onSuccess={() => void usersQuery.refetch()}
-      />
-    </PageShell>
+        {query.hasNextPage ? (
+          <Button
+            variant="outline"
+            className="mt-4"
+            onClick={() => void query.fetchNextPage()}
+            disabled={query.isFetchingNextPage}
+          >
+            {query.isFetchingNextPage ? 'Loading…' : 'Load more'}
+          </Button>
+        ) : null}
+      </div>
+    </>
   );
 }
